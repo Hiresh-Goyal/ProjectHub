@@ -4,7 +4,9 @@ import com.projecthub.backend.model.RefreshToken;
 import com.projecthub.backend.model.User;
 import com.projecthub.backend.repository.RefreshTokenRepo;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +17,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 
+@Slf4j
 @Service
 public class RefreshTokenService {
 
@@ -172,5 +175,12 @@ public class RefreshTokenService {
     @Transactional
     public void deleteAllForUser(Long userId) {
         refreshTokenRepo.deleteAllByUserId(userId);
+    }
+
+    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT6H")
+    @Transactional
+    public void purgeExpiredTokens() {
+        int deleted = refreshTokenRepo.deleteByExpiresAtBefore(Instant.now());
+        log.info("Purged {} expired refresh tokens", deleted);
     }
 }
