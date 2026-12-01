@@ -108,4 +108,16 @@ public class AuthController {
             );
         }
     }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @CookieValue(name = "refreshToken", required = false) String refreshToken,
+            HttpServletRequest request) {
+        validateOrigin(request);
+        authService.logout(refreshToken);   // calls refreshTokenService.revokeByRawToken
+        ResponseCookie cleared = ResponseCookie.from("refreshToken", "")
+                .httpOnly(true).secure(cookieSecure).sameSite(cookieSameSite)
+                .path("/api/v1/auth").maxAge(0).build();
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cleared.toString()).build();
+    }
 }

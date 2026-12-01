@@ -36,8 +36,9 @@ public class UserService
     private final TaskAssignmentRepo  taskAssignmentRepo;
     private final ChatConversationRepo chatConversationRepo;
     private final ChatMessageRepo chatMessageRepo;
+    private final RefreshTokenRepo refreshTokenRepo;
 
-    public UserService(UserRepo userRepo, UserMapper userMapper, PasswordEncoder encoder, RoleRepo roleRepo, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo, ChatConversationRepo chatConversationRepo, ChatMessageRepo chatMessageRepo) {
+    public UserService(UserRepo userRepo, UserMapper userMapper, PasswordEncoder encoder, RoleRepo roleRepo, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo, ChatConversationRepo chatConversationRepo, ChatMessageRepo chatMessageRepo, RefreshTokenRepo refreshTokenRepo) {
         this.userRepo = userRepo;
         this.userMapper = userMapper;
         this.encoder = encoder;
@@ -47,6 +48,7 @@ public class UserService
         this.taskAssignmentRepo = taskAssignmentRepo;
         this.chatConversationRepo = chatConversationRepo;
         this.chatMessageRepo = chatMessageRepo;
+        this.refreshTokenRepo = refreshTokenRepo;
     }
 
     public List<User> getUsers(){
@@ -199,6 +201,8 @@ public class UserService
             //delete all the conversations
             conversations.forEach(conversation -> chatConversationRepo.deleteById(conversation.getId()));
 
+            //delete all refresh token
+            refreshTokenRepo.deleteAllByUserId(id);
             userRepo.deleteById(id);
         }
         else

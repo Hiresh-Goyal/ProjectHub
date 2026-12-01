@@ -156,4 +156,21 @@ public class RefreshTokenService {
                 )
         );
     }
+
+    @Transactional
+    public void revokeByRawToken(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) return;
+        refreshTokenRepo.findByTokenHashForUpdate(hashToken(rawToken))
+                .ifPresent(t -> revokeFamily(t.getFamilyId(), Instant.now()));
+    }
+
+    @Transactional
+    public void revokeAllForUser(Long userId) {
+        refreshTokenRepo.revokeAllByUserId(userId, Instant.now());
+    }
+
+    @Transactional
+    public void deleteAllForUser(Long userId) {
+        refreshTokenRepo.deleteAllByUserId(userId);
+    }
 }
