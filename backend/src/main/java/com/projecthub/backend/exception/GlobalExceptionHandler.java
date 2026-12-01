@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -220,6 +221,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<GlobalErrorResponse> handleLockFailure(PessimisticLockingFailureException ex) {
         log.warn("Lock failure: {}", ex.getMessage());
         return build(HttpStatus.CONFLICT, "Resource is busy, please retry");
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<GlobalErrorResponse> handleAuthenticationException(
+            AuthenticationException ex) {
+
+        log.warn("Authentication failed: {}", ex.getMessage());
+
+        return build(
+                HttpStatus.UNAUTHORIZED,
+                "Invalid email or password"
+        );
     }
 
     @ExceptionHandler(Exception.class)

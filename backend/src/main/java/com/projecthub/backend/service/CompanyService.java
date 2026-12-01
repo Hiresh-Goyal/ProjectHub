@@ -179,18 +179,13 @@ public class CompanyService {
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found")
         );
         Company company2 = user2.getCompany();
+        if (company2 == null || !Objects.equals(company2.getId(), company.getId()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User is not a member of your company.");
 
-
-        if(Objects.equals(company2.getId(), company.getId()))
-        {
-            user2.setCompany(company);
-            currentUser.setCompanyRole(CompanyRole.COMPANY_MEMBER);
-            user2.setCompanyRole(CompanyRole.COMPANY_ADMIN);
-            userRepo.save(user2);
-            userRepo.save(currentUser);
-        }
-        else
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You belong to different companies.");
+        currentUser.setCompanyRole(CompanyRole.COMPANY_MEMBER);
+        user2.setCompanyRole(CompanyRole.COMPANY_ADMIN);
+        userRepo.save(user2);
+        userRepo.save(currentUser);
     }
 
     @Transactional
