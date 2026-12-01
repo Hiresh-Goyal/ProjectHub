@@ -109,4 +109,8 @@ public class AuthService {
                 result.rawToken()
         );
     }
+
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revokeByRawToken(rawRefreshToken);
+    }
 }

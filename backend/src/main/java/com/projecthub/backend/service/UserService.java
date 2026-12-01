@@ -20,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -145,8 +146,8 @@ public class UserService
 
         if((isGlobalAdmin() && !Objects.equals(user.getId(), existingUser.getId())) &&
                 existingUser.getRoles().stream().noneMatch(role -> role.getName().equals("ROLE_ADMIN"))){
-
             existingUser.setPassword(encoder.encode(updatePasswordRequest.getNewPass()));
+            refreshTokenRepo.revokeAllByUserId(existingUser.getId(), Instant.now());
             return;
         }
 
@@ -160,8 +161,8 @@ public class UserService
                         "Current password is incorrect"
                 );
             }
-
             existingUser.setPassword(encoder.encode(updatePasswordRequest.getNewPass()));
+            refreshTokenRepo.revokeAllByUserId(existingUser.getId(), Instant.now());
         }
         else
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You are not allowed to change this users password");
