@@ -124,8 +124,14 @@ public class TaskService
     @Transactional
     public TaskResponse updateStatus(TaskStatus taskStatus, long id){
         Task existingTask = getTaskById(id);
-        existingTask.setStatus(taskStatus.getStatus());
-        return taskMapper.toTaskResponse(existingTask);
+        User currentUser = userService.getLoggedInUser();
+        ProjectMember membership = projectMemberRepo.findByProjectIdAndUserId(existingTask.getProject().getId(), currentUser.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not member of this project"));
+        if(taskAssignmentRepo.existsByTaskIdAndProjectMemberId(id,membership.getId())) {
+            existingTask.setStatus(taskStatus.getStatus());
+            return taskMapper.toTaskResponse(existingTask);
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not assigned to the task");
     }
 
     @Transactional

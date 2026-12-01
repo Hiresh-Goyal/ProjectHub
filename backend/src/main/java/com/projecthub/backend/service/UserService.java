@@ -1,5 +1,8 @@
 package com.projecthub.backend.service;
 
+import com.projecthub.backend.ai.model.ChatConversation;
+import com.projecthub.backend.ai.repository.ChatConversationRepo;
+import com.projecthub.backend.ai.repository.ChatMessageRepo;
 import com.projecthub.backend.dto.CreateUserRequest;
 import com.projecthub.backend.dto.UpdatePasswordRequest;
 import com.projecthub.backend.dto.UpdateUserRequest;
@@ -31,8 +34,10 @@ public class UserService
     private final ProjectRepo projectRepo;
     private final ProjectMemberRepo projectMemberRepo;
     private final TaskAssignmentRepo  taskAssignmentRepo;
+    private final ChatConversationRepo chatConversationRepo;
+    private final ChatMessageRepo chatMessageRepo;
 
-    public UserService(UserRepo userRepo, UserMapper userMapper, PasswordEncoder encoder, RoleRepo roleRepo, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo) {
+    public UserService(UserRepo userRepo, UserMapper userMapper, PasswordEncoder encoder, RoleRepo roleRepo, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo, ChatConversationRepo chatConversationRepo, ChatMessageRepo chatMessageRepo) {
         this.userRepo = userRepo;
         this.userMapper = userMapper;
         this.encoder = encoder;
@@ -40,16 +45,15 @@ public class UserService
         this.projectRepo = projectRepo;
         this.projectMemberRepo = projectMemberRepo;
         this.taskAssignmentRepo = taskAssignmentRepo;
+        this.chatConversationRepo = chatConversationRepo;
+        this.chatMessageRepo = chatMessageRepo;
     }
 
     public List<User> getUsers(){
         if(isGlobalAdmin())
             return userRepo.findAll();
         else if(isCompanyOwner()) {
-            List<User> employees = userRepo.findAllByCompany(getLoggedInUser().getCompany());
-            List<User> noCompany = userRepo.findAllByCompany(null);
-            employees.addAll(noCompany);
-            return employees;
+            return userRepo.findAllByCompany(getLoggedInUser().getCompany());
         }
         User currentUser = getLoggedInUser();
         Company company = currentUser.getCompany();
@@ -186,6 +190,15 @@ public class UserService
             //delete the member project relations for the user
             memberOf.forEach(projectMember -> projectMemberRepo.deleteByProjectIdAndUserId(projectMember.getProject().getId(),id));
 
+            //find all chat conversations related to user
+            List<ChatConversation> conversations = chatConversationRepo.findAllByUser_Id(id);
+
+            //delete all msgs in these convos
+            conversations.forEach(conversation -> chatMessageRepo.deleteAllByConversation_Id(conversation.getId()));
+
+            //delete all the conversations
+            conversations.forEach(conversation -> chatConversationRepo.deleteById(conversation.getId()));
+
             userRepo.deleteById(id);
         }
         else
@@ -227,6 +240,5 @@ public class UserService
 
         return userRepo.findDistinctByRoles_Name("ROLE_ADMIN");
     }
-
 
 }

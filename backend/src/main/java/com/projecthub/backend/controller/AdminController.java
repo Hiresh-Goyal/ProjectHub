@@ -30,6 +30,7 @@ public class AdminController
     }
 
     @PostMapping("/makeAdmin/{userId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> makeAdmin(@PathVariable Long userId)
     {
         userService.makeAdmin(userId);
@@ -37,6 +38,7 @@ public class AdminController
     }
 
     @GetMapping("/getGlobalAdmins")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<UserResponse>> getGlobalAdmins()
     {
         List<User> admins = userService.getGlobalAdmins();

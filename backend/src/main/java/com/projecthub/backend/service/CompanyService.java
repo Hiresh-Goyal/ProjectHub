@@ -1,5 +1,8 @@
 package com.projecthub.backend.service;
 
+import com.projecthub.backend.ai.model.ChatConversation;
+import com.projecthub.backend.ai.repository.ChatConversationRepo;
+import com.projecthub.backend.ai.repository.ChatMessageRepo;
 import com.projecthub.backend.dto.CreateCompanyRequest;
 import com.projecthub.backend.dto.CreateCompanyResponse;
 import com.projecthub.backend.enums.CompanyRole;
@@ -31,8 +34,10 @@ public class CompanyService {
     private final ProjectRepo projectRepo;
     private final ProjectMemberRepo projectMemberRepo;
     private final TaskAssignmentRepo taskAssignmentRepo;
+    private final ChatConversationRepo chatConversationRepo;
+    private final ChatMessageRepo chatMessageRepo;
 
-    public CompanyService(CompanyRepo companyRepo, UserRepo userRepo, CompanyMapper companyMapper, UserService userService, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo) {
+    public CompanyService(CompanyRepo companyRepo, UserRepo userRepo, CompanyMapper companyMapper, UserService userService, ProjectRepo projectRepo, ProjectMemberRepo projectMemberRepo, TaskAssignmentRepo taskAssignmentRepo, ChatConversationRepo chatConversationRepo, ChatMessageRepo chatMessageRepo) {
         this.companyRepo = companyRepo;
         this.userRepo = userRepo;
         this.companyMapper = companyMapper;
@@ -40,6 +45,8 @@ public class CompanyService {
         this.projectRepo = projectRepo;
         this.projectMemberRepo = projectMemberRepo;
         this.taskAssignmentRepo = taskAssignmentRepo;
+        this.chatConversationRepo = chatConversationRepo;
+        this.chatMessageRepo = chatMessageRepo;
     }
 
     private String generateInvitationCode() {
@@ -174,7 +181,7 @@ public class CompanyService {
         Company company2 = user2.getCompany();
 
 
-        if(company2 == null || Objects.equals(company2.getId(), company.getId()))
+        if(Objects.equals(company2.getId(), company.getId()))
         {
             user2.setCompany(company);
             currentUser.setCompanyRole(CompanyRole.COMPANY_MEMBER);
@@ -235,6 +242,17 @@ public class CompanyService {
                 }
         );
 
+        //deleting all the chat msg and conversations
+        //find all chat conversations related to user
+        List<ChatConversation> conversations = chatConversationRepo.findAllByUser_Id(memberId);
+
+        //delete all msgs in these convos
+        conversations.forEach(conversation -> chatMessageRepo.deleteAllByConversation_Id(conversation.getId()));
+
+        //delete all the conversations
+        conversations.forEach(conversation -> chatConversationRepo.deleteById(conversation.getId()));
+
+
         user.setCompany(null);
         user.setCompanyRole(null);
     }
@@ -265,6 +283,16 @@ public class CompanyService {
                     projectMemberRepo.deleteById(member.getId());
                 }
         );
+
+        //find all chat conversations related to user
+        List<ChatConversation> conversations = chatConversationRepo.findAllByUser_Id(currentUser.getId());
+
+        //delete all msgs in these convos
+        conversations.forEach(conversation -> chatMessageRepo.deleteAllByConversation_Id(conversation.getId()));
+
+        //delete all the conversations
+        conversations.forEach(conversation -> chatConversationRepo.deleteById(conversation.getId()));
+
 
         currentUser.setCompany(null);
         currentUser.setCompanyRole(null);

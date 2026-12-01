@@ -17,7 +17,7 @@ import java.util.Optional;
 public interface UserRepo extends JpaRepository<User, Long> {
     boolean existsByEmail(String email);
 
-    @EntityGraph(attributePaths = "roles")
+    @EntityGraph(attributePaths = "roles", type = EntityGraph.EntityGraphType.LOAD)
     Optional<User> findByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

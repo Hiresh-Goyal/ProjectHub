@@ -73,11 +73,13 @@ public class ProjectMemberService
         throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not allowed to access this project");
     }
 
-    public ProjectMember getProjectMember(Long projectId, Long userId)
-    {
-        projectService.getProjectById(projectId);
-        return projectMemberRepo.findByProjectIdAndUserId(projectId,userId)
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "The user " + userId + " is not a member in project " + projectId));
+    public ProjectMember getProjectMember(Long projectId, Long userId) {
+        if (projectService.isOwnerOrGlobalAdmin(projectId)) {
+            projectService.getProjectById(projectId);
+            return projectMemberRepo.findByProjectIdAndUserId(projectId, userId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "The user " + userId + " is not a member in project " + projectId));
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not allowed to access this project");
     }
 
     @Transactional

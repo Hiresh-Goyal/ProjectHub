@@ -12,6 +12,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,9 @@ public class AIChatService {
         this.taskProposalService = taskProposalService;
         this.objectMapper = objectMapper;
     }
+
+    @Value("${CURRENT_SCHEMA_VERSION}")
+    Integer schemaVersion;
 
     public ResponseEntity<ChatResponse> generatedResponse(String message, Long conversationId)
     {
@@ -135,7 +139,7 @@ public class AIChatService {
 
         ChatMessageStructuredData structuredData = new ChatMessageStructuredData();
 
-        structuredData.setSchemaVersion(Integer.parseInt(System.getenv("CURRENT_SCHEMA_VERSION")));
+        structuredData.setSchemaVersion(schemaVersion);
 
         structuredData.setResponseType(
                 determineResponseType(validatedRecommendations, validatedTaskProposals)

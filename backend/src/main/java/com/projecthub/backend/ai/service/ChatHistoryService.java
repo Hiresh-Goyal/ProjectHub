@@ -19,6 +19,7 @@ import com.projecthub.backend.service.TaskService;
 import com.projecthub.backend.service.UserService;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -55,6 +56,9 @@ public class ChatHistoryService {
         this.taskMapper = taskMapper;
         this.taskProposalAcceptanceMapper = taskProposalAcceptanceMapper;
     }
+
+    @Value("${CURRENT_SCHEMA_VERSION}")
+    Integer schemaVersion;
 
     public ConversationResponse createConversation(String initialMessage)
     {
@@ -182,7 +186,7 @@ public class ChatHistoryService {
         ChatMessageStructuredData structuredData = message.getStructuredData();
         if(structuredData!= null)
         {
-            if(structuredData.getSchemaVersion() == Integer.parseInt(System.getenv("CURRENT_SCHEMA_VERSION")))
+            if(Objects.equals(structuredData.getSchemaVersion(), schemaVersion))
             {
                 List<TaskProposalResponse> proposals = structuredData.getTaskProposals();
                 if (proposals != null) {
