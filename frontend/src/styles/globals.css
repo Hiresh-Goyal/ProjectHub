@@ -1,0 +1,309 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Every text/background pair below is checked against WCAG AA by `npm run contrast`
+ * (4.5:1 for text, 3:1 for form-control borders and focus rings). See DESIGN.md.
+ *
+ * Palette, in plain words:
+ *   Ink      the deep navy that all text is set in (never pure black)
+ *   Paper    the cool off-white page, with plain white for surfaces that sit on it
+ *   Cobalt   the colour of things you do: buttons, links, the focus ring
+ *   Citron   a highlighter yellow-green, used only where the assistant has marked or suggested something
+ */
+/* `.light` repeats the light palette so a block inside a dark page can flip back (the landing page does this for one layer). */
+:root,
+.light {
+  color-scheme: light;
+
+  --background: #f2f4f9;
+  --foreground: #0e1330;
+  --card: #ffffff;
+  --card-foreground: #0e1330;
+  --popover: #ffffff;
+  --popover-foreground: #0e1330;
+
+  --primary: #2146f0;
+  --primary-hover: #1736d1;
+  --primary-foreground: #ffffff;
+  /* The accent as small text on a plain surface. Kept separate so it can be tuned for contrast on its own. */
+  --primary-ink: #1736d1;
+
+  /* The assistant's highlighter. Always used as a fill with --assist-foreground on top, never as text. */
+  --assist: #e3f751;
+  --assist-foreground: #0e1330;
+
+  /* The saturated cobalt "field" the landing page's showcase sections sit on. White text only. */
+  --field: #2146f0;
+  --field-foreground: #ffffff;
+  --field-muted: #dbe3ff;
+
+  --secondary: #eaeef7;
+  --secondary-foreground: #0e1330;
+  --muted: #eaeef7;
+  --muted-foreground: #434b69;
+  --subtle: #596282;
+  --accent: #e3e9fb;
+  --accent-foreground: #0e1330;
+
+  --border: #dfe3ef;
+  --border-strong: #c6cde2;
+  --input: #7e87a6;
+  --ring: #2146f0;
+
+  --destructive: #c42040;
+  --destructive-foreground: #ffffff;
+
+  --status-planning: #4a5678;
+  --status-active: #0b6346;
+  --status-completed: #1736d1;
+  --status-hold: #814c00;
+  --priority-high: #a81b36;
+  --priority-medium: #814c00;
+  --priority-low: #4a5678;
+
+  --shadow-pop: 0 12px 32px -8px rgb(14 19 48 / 0.24), 0 2px 8px -2px rgb(14 19 48 / 0.1);
+  --scrim: rgb(14 19 48 / 0.45);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #080c1f;
+  --foreground: #ebeefc;
+  --card: #0e1430;
+  --card-foreground: #ebeefc;
+  --popover: #141b3c;
+  --popover-foreground: #ebeefc;
+
+  --primary: #8ca0ff;
+  --primary-hover: #a6b5ff;
+  --primary-foreground: #080c1f;
+  --primary-ink: #a6b5ff;
+
+  --assist: #e3f751;
+  --assist-foreground: #0e1330;
+
+  --field: #1b2fc0;
+  --field-foreground: #ffffff;
+  --field-muted: #d3dbff;
+
+  --secondary: #151c40;
+  --secondary-foreground: #ebeefc;
+  --muted: #151c40;
+  --muted-foreground: #a4acd0;
+  --subtle: #8993ba;
+  --accent: #1b2450;
+  --accent-foreground: #ebeefc;
+
+  --border: #1e2750;
+  --border-strong: #2e396c;
+  --input: #5d689c;
+  --ring: #8ca0ff;
+
+  --destructive: #ff7d90;
+  --destructive-foreground: #080c1f;
+
+  --status-planning: #a2b1d8;
+  --status-active: #3dd6a0;
+  --status-completed: #8ca0ff;
+  --status-hold: #f2b84b;
+  --priority-high: #ff7d90;
+  --priority-medium: #f2b84b;
+  --priority-low: #a2b1d8;
+
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.65), 0 2px 8px -2px rgb(0 0 0 / 0.5);
+  --scrim: rgb(2 4 14 / 0.64);
+}
+
+@theme inline {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ink: var(--primary-ink);
+  --color-assist: var(--assist);
+  --color-assist-foreground: var(--assist-foreground);
+  --color-field: var(--field);
+  --color-field-foreground: var(--field-foreground);
+  --color-field-muted: var(--field-muted);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-status-planning: var(--status-planning);
+  --color-status-active: var(--status-active);
+  --color-status-completed: var(--status-completed);
+  --color-status-hold: var(--status-hold);
+  --color-priority-high: var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-low: var(--priority-low);
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  --shadow-pop: var(--shadow-pop);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  /*
+   * A grid with no column template gets one implicit `auto` column, and that column grows to the
+   * min-content of its widest item. A single `truncate` title (nowrap) then widens the whole page on
+   * phones. A `minmax(0, 1fr)` column lets items shrink instead. Utilities such as `grid-cols-2`
+   * still win because they are in a later layer.
+   */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.55;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  p { text-wrap: pretty; }
+
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 28%, transparent);
+  }
+
+  ::placeholder {
+    color: var(--subtle);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  button, [role="button"], summary { cursor: pointer; }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.7;
+  }
+  .dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+  }
+}
+
+@layer components {
+  /* Tinted status/priority chips: text uses the tone colour, fill is a 12% wash of it. */
+  .tone {
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+  }
+  .tone-planning { --tone: var(--status-planning); }
+  .tone-active { --tone: var(--status-active); }
+  .tone-completed { --tone: var(--status-completed); }
+  .tone-hold { --tone: var(--status-hold); }
+  .tone-high { --tone: var(--priority-high); }
+  .tone-medium { --tone: var(--priority-medium); }
+  .tone-low { --tone: var(--priority-low); }
+  .tone-neutral { --tone: var(--muted-foreground); }
+  .tone-primary { --tone: var(--primary); }
+
+  /* The assistant's highlighter: a solid citron fill with ink text, for chips and avatars. */
+  .fill-assist {
+    background: var(--assist);
+    color: var(--assist-foreground);
+  }
+
+  /* A highlighter-pen stroke behind a few words of text, the way you would mark a printed page. */
+  .mark-assist {
+    background: linear-gradient(transparent 58%, color-mix(in srgb, var(--assist) 78%, transparent) 58%);
+    padding-inline: 0.1em;
+    margin-inline: -0.1em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  /* On the dark theme the text stays light, so the highlighter becomes a line under it instead of a fill behind it. */
+  .dark .mark-assist {
+    background: linear-gradient(transparent 86%, var(--assist) 86%, var(--assist) 95%, transparent 95%);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* The theme change spreads out as a circle (see theme-provider.tsx), so the browser's own cross-fade is switched off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+
+/* Keeps motion usable but quiet for people who ask the OS for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

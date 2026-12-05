@@ -49,7 +49,7 @@ ProjectHub supports three roles:
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React.js, Vite, JavaScript |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, Motion |
 | Backend | Java, Spring Boot, Spring Security |
 | Database | PostgreSQL |
 | Data Access | Spring Data JPA, Hibernate |
@@ -63,10 +63,11 @@ ProjectHub supports three roles:
 ```text
 ProjectHub/
 ├── frontend/
+│   ├── e2e/              # mock backend + Playwright suites
 │   ├── public/
 │   ├── src/
 │   ├── package.json
-│   └── vite.config.js
+│   └── vite.config.ts
 │
 ├── backend/
 │   ├── src/
@@ -121,9 +122,18 @@ DB_URL=your_postgresql_connection_url
 DB_USERNAME=your_database_username
 DB_PASSWORD=your_database_password
 FRONTEND_URL=http://localhost:5173
+JWT_SECRET=a_base64_string_of_at_least_32_random_bytes
+COOKIE_SECURE=false
+COOKIE_SAME_SITE=Lax
 ```
 
 Use the exact variable names referenced in your backend configuration. Keep real credentials in environment variables and **never commit secrets to GitHub**.
+
+A few of these matter for signing in:
+
+- `JWT_SECRET` signs the access tokens. It must be Base64 text that decodes to at least 32 bytes; `openssl rand -base64 32` makes one.
+- `FRONTEND_URL` lists the web addresses allowed to use the app, separated by commas, written exactly as the browser shows them (scheme, host and port, no trailing slash). It decides CORS, and sign-in, token refresh and sign-out are refused with `403 Origin not allowed` from any other address.
+- `COOKIE_SECURE` and `COOKIE_SAME_SITE` set the refresh-token cookie. Keep `false` and `Lax` locally. In production use `true`, and `None` only if the frontend and backend are on different sites (see [`frontend/README.md`](frontend/README.md) for why serving both from one address is better).
 
 Start the backend using Maven:
 
@@ -149,13 +159,11 @@ Install the dependencies:
 npm install
 ```
 
-Create a local `.env` file if your frontend configuration requires one. For a development setup using the Vite proxy, the API base URL may be:
+In development the frontend calls `/api/v1` on its own origin and the Vite dev server proxies it to the backend on `http://localhost:8080`, so no `.env` file or CORS setup is needed. If your backend runs elsewhere, point the proxy at it:
 
-```env
-VITE_API_BASE_URL=/api/v1
+```bash
+DEV_PROXY_TARGET=http://localhost:9090 npm run dev
 ```
-
-Make sure this matches your frontend API configuration and the backend's local proxy target in `vite.config.js`.
 
 Start the development server:
 
@@ -163,7 +171,9 @@ Start the development server:
 npm run dev
 ```
 
-Vite will display the local frontend URL in the terminal, usually `http://localhost:5173`.
+Open `http://localhost:5173` (not `127.0.0.1`, which `FRONTEND_URL` does not list by default). For configuration, deployment, how permissions map to the UI, and tests, see [`frontend/README.md`](frontend/README.md); the design system is in [`frontend/DESIGN.md`](frontend/DESIGN.md).
+
+Signing in calls `POST /api/v1/auth/login`, which returns a 15-minute access token and sets a 7-day refresh token in an HttpOnly cookie. The frontend keeps the access token in memory only and renews it with `POST /api/v1/auth/refresh`, so a reload or a new tab keeps you signed in and signing out (`POST /api/v1/auth/logout`) ends the session on the server too.
 
 ---
 

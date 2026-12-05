@@ -3,12 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101b35" />
-    <meta name="description" content="ProjectHub — organize projects, tasks, and teams in one place." />
+    <meta name="description" content="ProjectHub is a shared workspace where company teams organize projects, assign tasks and track progress." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F2F4F9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#080C1F" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>ProjectHub</title>
+    <script>
+      // Apply the saved theme before first paint so there is no flash of the wrong theme.
+      (function () {
+        try {
+          var pref = localStorage.getItem('projecthub.theme') || 'system';
+          var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <noscript>ProjectHub needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

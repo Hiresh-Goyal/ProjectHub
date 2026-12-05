@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -95,7 +97,9 @@ public class AIChatService {
             }
         }
 
-        springAiMessages.add(new UserMessage(message));
+        String today = LocalDate.now(ZoneId.of("Asia/Kolkata")).toString();
+        springAiMessages.add(new UserMessage(
+                "[Backend reference date: analysisDate = " + today + " (Asia/Kolkata)]\n\n" + message));
 
         //calling model and getting back AIResponseDraft entity
         AIResponseDraft aiResponseDraft = chatClient.prompt()
