@@ -1,30 +1,21 @@
 import { memo, type ReactNode } from 'react';
-import { CircleAlert, FolderKanban, RefreshCw, Sparkles, SquarePen, X } from 'lucide-react';
-import type { ProjectId, ProjectResponse, TaskId, TaskResponse } from '@/api/types';
+import { CircleAlert, Columns3, FolderKanban, RefreshCw, Sparkles, SquarePen, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useSlowHint } from '@/hooks/use-slow-hint';
 import type { ChatFailure } from '@/lib/ai-errors';
-import type { TaskPrefill } from '@/lib/ai-proposals';
+import { hasCards } from '@/lib/ai-lens';
 import type { AssistantThreadMessage, ProjectRef, ThreadMessage, UserThreadMessage } from '@/lib/ai-types';
 import { formatClockTime } from '@/lib/server-time';
+import { cn } from '@/lib/utils';
 import { Markdown } from './markdown';
-import { ProposalCards } from './proposal-cards';
-import { RecommendationCards } from './recommendation-cards';
 
-/** What the cards inside answers need to know about the person's projects and tasks. */
+/** What an answer needs to know to offer itself on the board. */
 export interface ThreadContext {
-  projectById: ReadonlyMap<ProjectId, ProjectResponse>;
-  projectNames: ReadonlyMap<ProjectId, string>;
-  tasks: readonly TaskResponse[];
-  taskById: ReadonlyMap<TaskId, TaskResponse>;
-  tasksSettled: boolean;
-  /** Whether the person may add tasks to a project (its owner, its company admin, or a global admin). */
-  canAddTo: (project: ProjectResponse) => boolean;
-  /** They manage at least one project, so a suggestion can be reviewed in the task form. */
-  canReview: boolean;
-  onOpenTask: (task: TaskResponse) => void;
-  onReview: (prefill: TaskPrefill, projectId: ProjectId | undefined) => void;
-  onAccepted: (messageId: AssistantThreadMessage['source']['messageId'], proposalId: string, task: TaskResponse) => void;
+  /** The answer that is drawn on the board right now. */
+  onBoardId: string | null;
+  /** The project the answer is about is one the person can see, so there is a board to draw it on. */
+  canShow: (message: AssistantThreadMessage) => boolean;
+  onShow: (message: AssistantThreadMessage) => void;
 }
 
 function Time({ at }: { at: number | null }) {
@@ -67,34 +58,45 @@ function AssistantAvatar() {
   );
 }
 
+/** Opens the answer's picks and suggestions on the board. The button holds only counts: the board shows the rest. */
+function ShowOnBoard({ message, context }: { message: AssistantThreadMessage; context: ThreadContext }) {
+  if (!context.canShow(message)) {
+    return <p className="text-[13px] text-muted-foreground">The project this answer is about is no longer in your list, so there is no board to show it on.</p>;
+  }
+  const onBoard = context.onBoardId === message.id;
+  const counts = [
+    message.recommendations.length > 0 && `${message.recommendations.length} picked`,
+    message.proposals.length > 0 && `${message.proposals.length} suggested`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <button
+      type="button"
+      aria-pressed={onBoard}
+      onClick={() => context.onShow(message)}
+      className={cn(
+        'inline-flex w-fit max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-lg border px-3 py-1.5 text-left text-[13px] font-semibold transition-colors',
+        onBoard ? 'fill-assist border-transparent' : 'bg-card text-foreground hover:bg-accent',
+      )}
+    >
+      <Columns3 className="size-4 shrink-0" aria-hidden />
+      <span>Show on board</span>
+      <span aria-hidden>·</span>
+      <span className="font-medium">{counts}</span>
+    </button>
+  );
+}
+
 const AssistantAnswer = memo(function AssistantAnswer({ message, context }: { message: AssistantThreadMessage; context: ThreadContext }) {
-  const project = message.projectId !== null ? context.projectById.get(message.projectId) : undefined;
   return (
     <article aria-label="Assistant answer" className="flex gap-3">
       <AssistantAvatar />
-      <div className="grid min-w-0 flex-1 gap-3.5">
+      <div className="grid min-w-0 flex-1 gap-3">
         <div className="text-[15px]">
           <Markdown text={message.text} />
         </div>
-        <RecommendationCards
-          items={message.recommendations}
-          taskById={context.taskById}
-          tasksSettled={context.tasksSettled}
-          projectNames={context.projectNames}
-          onOpen={context.onOpenTask}
-        />
-        <ProposalCards
-          message={message}
-          project={project}
-          canAdd={project ? context.canAddTo(project) : false}
-          canReview={context.canReview}
-          tasks={context.tasks}
-          taskById={context.taskById}
-          tasksSettled={context.tasksSettled}
-          onReview={context.onReview}
-          onOpenTask={context.onOpenTask}
-          onAccepted={(proposalId, task) => context.onAccepted(message.source.messageId, proposalId, task)}
-        />
+        {hasCards(message) && <ShowOnBoard message={message} context={context} />}
         <Time at={message.at} />
       </div>
     </article>

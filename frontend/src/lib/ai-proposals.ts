@@ -36,8 +36,6 @@ export type ProposalOutcome =
 
 export interface ProposalOutcomeInput {
   item: ProposalItem;
-  /** The task made from this suggestion on this screen, kept so the card flips at once without waiting for the list. */
-  justAdded: TaskResponse | undefined;
   /** The project the suggestion is for, when it is known. */
   projectId: ProjectId | null;
   tasks: readonly TaskResponse[];
@@ -51,13 +49,13 @@ export interface ProposalOutcomeInput {
  * The backend's own record (`status`, `createdTaskId`) comes first; the title only matters for a
  * suggestion that was turned into a task through the form, which the backend does not hear about.
  */
-export function proposalOutcome({ item, justAdded, projectId, tasks, taskById, settled }: ProposalOutcomeInput): ProposalOutcome {
-  const madeId = justAdded?.id ?? (item.status === 'ACCEPTED' ? item.createdTaskId : null);
+export function proposalOutcome({ item, projectId, tasks, taskById, settled }: ProposalOutcomeInput): ProposalOutcome {
+  const madeId = item.status === 'ACCEPTED' ? item.createdTaskId : null;
   if (madeId !== null) {
     const live = taskById.get(madeId);
     if (live) return { kind: 'added', task: live };
     // A slow or stale list must not look like a deletion, so "gone" waits until the list is current.
-    return settled ? { kind: 'gone' } : { kind: 'added', task: justAdded ?? null };
+    return settled ? { kind: 'gone' } : { kind: 'added', task: null };
   }
   const sameTitle = findMatchingTask(tasks, projectId, item.title);
   return sameTitle ? { kind: 'added', task: sameTitle } : { kind: 'open' };

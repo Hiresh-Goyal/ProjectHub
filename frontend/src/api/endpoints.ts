@@ -81,7 +81,9 @@ export const usersApi = {
 
 export const adminApi = {
   /**
-   * GET /admin is the documented global-admin probe: 200 = admin, 403 = not an admin.
+   * GET /admin is the documented global-admin probe: 200 = admin, 403 = not an admin. A server that sends its refusals through
+   * /error answers 401 instead (the backend did until its access-denied reply was added); the client checks the token and reports
+   * that as the 403 it is, so it never reaches here as a 401 and never signs anyone out.
    * Any other failure (network, 500, ...) is rethrown and must NOT be read as "not an admin".
    */
   async probe(): Promise<Exclude<AdminStatus, 'unknown'>> {

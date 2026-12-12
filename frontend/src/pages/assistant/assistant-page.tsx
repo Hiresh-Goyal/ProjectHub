@@ -3,10 +3,11 @@ import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useReducedMotion } from 'motion/react';
-import { MessagesSquare, PanelLeftOpen, Sparkles } from 'lucide-react';
-import { asConversationId, asProjectId, type ChatResponse, type ConversationId, type MessageId, type TaskResponse } from '@/api/types';
+import { ArrowLeft, History, MessagesSquare, Plus, Sparkles } from 'lucide-react';
+import { asConversationId, asProjectId, type ChatResponse, type ConversationId, type MessageId, type ProjectId, type TaskResponse } from '@/api/types';
 import { isApiError } from '@/api/errors';
 import { useAuth } from '@/auth/auth-provider';
+import { AssistantStage } from '@/components/assistant/assistant-board';
 import { Composer, type ComposerHandle } from '@/components/assistant/composer';
 import { ConversationList } from '@/components/assistant/conversation-list';
 import { Thread, type ThreadContext } from '@/components/assistant/thread';
@@ -15,8 +16,8 @@ import { ErrorState } from '@/components/feedback/error-state';
 import { PageHeader } from '@/components/layout/page-header';
 import { TaskWorkspaceDialogs } from '@/components/tasks/task-workspace-dialogs';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   flattenConversations,
   useAssistantScreen,
@@ -28,15 +29,20 @@ import {
   type ChatVariables,
 } from '@/hooks/use-assistant';
 import { qk } from '@/hooks/keys';
-import { useIsDesktop } from '@/hooks/use-media-query';
+import { useMediaQuery } from '@/hooks/use-media-query';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { useProjects } from '@/hooks/use-projects';
+import { useProposalActions } from '@/hooks/use-proposal-actions';
 import { useTaskWorkspace } from '@/hooks/use-task-workspace';
 import { describeChatFailure, type ChatFailure } from '@/lib/ai-errors';
-import { MAX_MESSAGE, serverTitleFor } from '@/lib/ai-context';
+import { MAX_MESSAGE, projectPhrase, serverTitleFor } from '@/lib/ai-context';
+import { buildLens, hasCards } from '@/lib/ai-lens';
 import { historyToThread, liveMessages, markProposalAccepted, mergeThread } from '@/lib/ai-thread';
-import type { ProjectRef, ThreadMessage } from '@/lib/ai-types';
+import type { AssistantThreadMessage, ProjectRef, ThreadMessage } from '@/lib/ai-types';
+import { readRememberedProject, rememberProject } from '@/lib/assistant-memory';
 import { canManageProject } from '@/lib/permissions';
+import { DEFAULT_TASK_FILTERS, applyTaskFilters } from '@/lib/task-filters';
+import { cn } from '@/lib/utils';
 
 function readId(value: string | null): number | null {
   if (!value || !/^\d{1,15}$/.test(value)) return null;
@@ -49,12 +55,15 @@ interface FailedQuestion {
   failure: ChatFailure;
 }
 
+type Tab = 'board' | 'chat';
+
 export function AssistantPage() {
   usePageMeta('Assistant');
   const { viewer } = useAuth();
   const qc = useQueryClient();
   const reduceMotion = useReducedMotion();
-  const desktop = useIsDesktop();
+  // Wide screens show the board and the chat side by side; narrower ones show one at a time, as two tabs.
+  const sideBySide = useMediaQuery('(min-width: 90rem)');
   const [params, setParams] = useSearchParams();
 
   const askParam = params.get('ask');
@@ -70,7 +79,7 @@ export function AssistantPage() {
 
   /* ---- what is in the box ------------------------------------------------------------------ */
   const [text, setText] = useState('');
-  // `undefined` means "not chosen yet": the project comes from the link or from the conversation itself.
+  // `undefined` means "not chosen yet": the project comes from the link, the conversation itself, or the last one used.
   const [chosenProject, setChosenProject] = useState<ProjectRef | null | undefined>(undefined);
   const composerRef = useRef<ComposerHandle>(null);
 
@@ -93,11 +102,16 @@ export function AssistantPage() {
     composerRef.current?.focus();
   }, [askParam, setParams]);
 
-  // Each conversation starts with its own default project: adjusted while rendering, not in an effect.
+  // Each conversation starts fresh: its own default project, and the board shows its latest answer.
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [notes, setNotes] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [forId, setForId] = useState(activeId);
   if (forId !== activeId) {
     setForId(activeId);
     setChosenProject(undefined);
+    setPinnedId(null);
+    setNotes(true);
   }
 
   /* ---- the thread ---------------------------------------------------------------------------- */
@@ -120,7 +134,21 @@ export function AssistantPage() {
     return found ? { id: asProjectId(found.id), name: found.name } : null;
   }, [projectFromUrl, projects]);
 
-  const project: ProjectRef | null = chosenProject !== undefined ? chosenProject : activeId === null ? urlProject : (lastProjectInThread ?? urlProject);
+  // Where a new question starts: the project used last, else the first active one.
+  const defaultProject = useMemo<ProjectRef | null>(() => {
+    const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+    const remembered = readRememberedProject();
+    const found = byName.find((p) => p.id === remembered) ?? byName.find((p) => p.status === 'ACTIVE') ?? byName[0];
+    return found ? { id: asProjectId(found.id), name: found.name } : null;
+  }, [projects]);
+
+  const project: ProjectRef | null =
+    chosenProject !== undefined ? chosenProject : activeId === null ? (urlProject ?? defaultProject) : (lastProjectInThread ?? urlProject);
+
+  const chooseProject = useCallback((next: ProjectRef | null) => {
+    setChosenProject(next);
+    if (next) rememberProject(next.id);
+  }, []);
 
   /* ---- pending and failed questions ---------------------------------------------------------- */
   const pendingChat = usePendingChat();
@@ -164,7 +192,12 @@ export function AssistantPage() {
       setLiveByConversation((current) => ({ ...current, [response.conversationId]: [...(current[response.conversationId] ?? []), ...messagesMade] }));
 
       const viewing = activeIdRef.current;
-      if (viewing === response.conversationId) return;
+      if (viewing === response.conversationId) {
+        // A new answer takes the board over from whatever the person was looking at.
+        setPinnedId(null);
+        setNotes(true);
+        return;
+      }
       if (vars.conversationId === null && viewing === null) {
         // The first answer of a new conversation: move to the conversation it created.
         openConversation(response.conversationId, true);
@@ -216,6 +249,7 @@ export function AssistantPage() {
     setParams({});
     setChosenProject(undefined);
     setFailed(null);
+    setHistoryOpen(false);
     composerRef.current?.focus();
   }
 
@@ -249,6 +283,7 @@ export function AssistantPage() {
 
   /* ---- scrolling ----------------------------------------------------------------------------- */
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
   const lastScroll = useRef<{ id: ConversationId | null; count: number } | null>(null);
   const showingPending = pendingHere !== null;
   const showingFailed = failedHere !== null;
@@ -260,32 +295,78 @@ export function AssistantPage() {
     const sameConversation = previous !== null && previous.id === activeId;
     if (sameConversation && previous.count === itemCount) return;
     // Opening a conversation jumps to its end; a new message glides there.
-    endRef.current?.scrollIntoView({ block: 'end', behavior: sameConversation && !reduceMotion ? 'smooth' : 'auto' });
-  }, [activeId, itemCount, reduceMotion]);
+    const behavior = sameConversation && !reduceMotion ? 'smooth' : 'auto';
+    const scroller = scrollerRef.current;
+    // Beside the board the thread scrolls inside its own box; the page itself must stay where it is.
+    if (sideBySide && scroller) scroller.scrollTo({ top: scroller.scrollHeight, behavior });
+    else endRef.current?.scrollIntoView({ block: 'end', behavior });
+  }, [activeId, itemCount, reduceMotion, sideBySide]);
 
-  /* ---- what the cards need ------------------------------------------------------------------- */
-  const tasks = useMemo(() => workspace.tasks.data ?? [], [workspace.tasks.data]);
-  const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  /* ---- the board ----------------------------------------------------------------------------- */
+  const allTasks = useMemo(() => workspace.tasks.data ?? [], [workspace.tasks.data]);
+  const taskById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
   const tasksSettled = workspace.tasks.isSuccess && !workspace.tasks.isFetching;
 
-  const context: ThreadContext = {
-    projectById: workspace.projectById,
-    projectNames: workspace.projectNames,
-    tasks,
-    taskById,
-    tasksSettled,
-    canAddTo: (p) => viewer !== null && canManageProject(viewer, p),
+  // The answer on the board: the one the person chose, else the latest one that has anything to show.
+  const focused = useMemo<AssistantThreadMessage | null>(() => {
+    const withCards = messages.filter((m): m is AssistantThreadMessage => m.role === 'ASSISTANT' && hasCards(m));
+    return withCards.find((m) => m.id === pinnedId) ?? withCards[withCards.length - 1] ?? null;
+  }, [messages, pinnedId]);
+
+  // The board shows the project the question is about. With "Any project", it follows the answer, else the default.
+  const boardProjectId: ProjectId | null = project?.id ?? focused?.projectId ?? defaultProject?.id ?? null;
+  const boardProject = boardProjectId !== null ? workspace.projectById.get(boardProjectId) : undefined;
+  const boardTasks = useMemo(
+    () => (boardProject ? applyTaskFilters(allTasks.filter((t) => t.projectId === boardProject.id), DEFAULT_TASK_FILTERS) : []),
+    [allTasks, boardProject],
+  );
+
+  const lens = useMemo(
+    () => (focused ? buildLens({ message: focused, tasks: allTasks, taskById, settled: tasksSettled }) : null),
+    [focused, allTasks, taskById, tasksSettled],
+  );
+  // An answer is drawn only on its own project's board.
+  const boardLens = lens !== null && boardProject !== undefined && lens.projectId === boardProject.id ? lens : null;
+
+  const actions = useProposalActions({
+    message: boardLens ? focused : null,
+    lens: boardLens,
+    canAdd: boardLens !== null && boardProject !== undefined && viewer !== null && canManageProject(viewer, boardProject),
     canReview: workspace.manageableProjects.length > 0,
-    onOpenTask: workspace.actions.onOpen,
     onReview: (prefill, projectId) => workspace.openCreate({ projectId, prefill }),
     onAccepted: (messageId: MessageId, proposalId: string, task: TaskResponse) =>
       setLiveByConversation((current) =>
         Object.fromEntries(Object.entries(current).map(([key, list]) => [key, markProposalAccepted(list, messageId, proposalId, task.id)])),
       ),
+  });
+
+  /* ---- tabs (when the board and the chat do not fit side by side) ------------------------------ */
+  const [tab, setTab] = useState<Tab>('chat');
+  const [seenId, setSeenId] = useState<string | null>(null);
+  if (tab === 'board' && boardLens && seenId !== boardLens.messageId) setSeenId(boardLens.messageId);
+  const unseen = boardLens !== null && boardLens.messageId !== seenId;
+
+  function switchTab(next: Tab) {
+    setTab(next);
+    // Each tab has its own height, so start where it makes sense: the top of the board, the end of the chat.
+    requestAnimationFrame(() => (next === 'board' ? window.scrollTo({ top: 0 }) : endRef.current?.scrollIntoView({ block: 'end' })));
+  }
+
+  function showOnBoard(message: AssistantThreadMessage) {
+    setPinnedId(message.id);
+    setNotes(true);
+    const target = message.projectId !== null ? workspace.projectById.get(message.projectId) : undefined;
+    if (target) chooseProject({ id: asProjectId(target.id), name: target.name });
+    if (!sideBySide) switchTab('board');
+  }
+
+  const context: ThreadContext = {
+    onBoardId: boardLens ? boardLens.messageId : null,
+    canShow: (message) => !projectsQuery.isSuccess || (message.projectId !== null && workspace.projectById.has(message.projectId)),
+    onShow: showOnBoard,
   };
 
   /* ---- render -------------------------------------------------------------------------------- */
-  const [listOpen, setListOpen] = useState(false);
   const headingId = useId();
 
   const activeTitle = activeId !== null ? (conversations.find((c) => c.conversationId === activeId)?.title ?? firstQuestionTitle(messages)) : 'New conversation';
@@ -296,54 +377,67 @@ export function AssistantPage() {
   const historyFailed = activeId !== null && history.isError && !historyMissing && messages.length === 0;
   const showEmptyIntro = activeId === null && messages.length === 0 && !pendingHere && !failedHere;
 
-  const list = (
-    <ConversationList
-      activeId={activeId}
-      pendingTitle={pendingTitle}
-      onNew={() => {
-        setListOpen(false);
-        startNew();
-      }}
-      onDeleted={afterDelete}
-      onNavigate={() => setListOpen(false)}
+  const stage = (
+    <AssistantStage
+      projectsQuery={projectsQuery}
+      tasksQuery={workspace.tasks}
+      hasProjects={projects.length > 0}
+      project={boardProject}
+      tasks={boardTasks}
+      lens={boardLens}
+      notes={notes}
+      onNotesChange={setNotes}
+      actions={actions}
+      onOpenTask={workspace.actions.onOpen}
     />
   );
 
-  return (
-    <>
-      <PageHeader
-        title="Assistant"
-        description="Ask about your projects and tasks. It reads your real data and suggests what to do next. It suggests, you decide: nothing is added until you say so."
-        actions={
-          !desktop ? (
-            <Button variant="outline" onClick={() => setListOpen(true)}>
-              <PanelLeftOpen aria-hidden />
-              Conversations
+  const chatPanel = (
+    <section aria-label="Chat with the assistant" className={cn('flex min-w-0 flex-col', sideBySide ? 'h-full' : 'min-h-[calc(100dvh-14rem)]')}>
+      <header className="flex items-center gap-2 border-b px-3 py-2.5">
+        {historyOpen ? (
+          <Button variant="ghost" size="sm" onClick={() => setHistoryOpen(false)}>
+            <ArrowLeft aria-hidden />
+            Back to chat
+          </Button>
+        ) : (
+          <>
+            <h2 id={headingId} className="min-w-0 flex-1 truncate font-display text-sm font-semibold" title={activeTitle}>
+              {activeTitle}
+            </h2>
+            <Button variant="ghost" size="sm" onClick={() => setHistoryOpen(true)}>
+              <History aria-hidden />
+              History
             </Button>
-          ) : undefined
-        }
-      />
-
-      <div className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        {desktop && (
-          <aside className="sticky top-[4.75rem] flex h-[calc(100dvh-7rem)] flex-col rounded-2xl border bg-card p-3">{list}</aside>
+            <Button variant="outline" size="sm" onClick={startNew}>
+              <Plus aria-hidden />
+              New<span className="sr-only"> chat</span>
+            </Button>
+          </>
         )}
-        {!desktop && (
-          <Sheet open={listOpen} onOpenChange={setListOpen}>
-            <SheetContent aria-describedby={undefined}>
-              <SheetTitle className="sr-only">Conversations</SheetTitle>
-              <SheetDescription className="sr-only">Your saved conversations with the assistant</SheetDescription>
-              <div className="flex min-h-0 flex-1 flex-col p-3">{list}</div>
-            </SheetContent>
-          </Sheet>
-        )}
+      </header>
 
-        <section aria-labelledby={headingId} className="flex min-h-[calc(100dvh-13rem)] min-w-0 flex-col">
-          <h2 id={headingId} className="truncate pb-4 font-display text-lg font-semibold">
-            {activeTitle}
-          </h2>
-
-          <div className="flex-1">
+      {historyOpen ? (
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          <ConversationList
+            activeId={activeId}
+            pendingTitle={pendingTitle}
+            onNew={startNew}
+            onDeleted={afterDelete}
+            onNavigate={() => setHistoryOpen(false)}
+          />
+        </div>
+      ) : (
+        <>
+          <div
+            ref={scrollerRef}
+            // Beside the board the thread scrolls inside its own box, which the keyboard has to be able to reach.
+            {...(sideBySide ? { tabIndex: 0, role: 'group', 'aria-label': 'Messages' } : {})}
+            className={cn(
+              'flex-1 px-3 py-4',
+              sideBySide && 'min-h-0 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+            )}
+          >
             {historyLoading && (
               <div role="status" aria-label="Loading the conversation" className="grid gap-6">
                 <Skeleton className="ml-auto h-12 w-2/3 rounded-2xl" />
@@ -357,6 +451,7 @@ export function AssistantPage() {
                 title="This conversation doesn’t exist"
                 description="It may have been deleted, or it belongs to someone else."
                 action={<Button onClick={startNew}>Start a new conversation</Button>}
+                compact
               />
             )}
 
@@ -375,24 +470,70 @@ export function AssistantPage() {
                 onDismissFailed={() => setFailed(null)}
               />
             )}
-            <div ref={endRef} className="h-px scroll-mb-40" aria-hidden />
+            <div ref={endRef} className={cn('h-px', !sideBySide && 'scroll-mb-40')} aria-hidden />
           </div>
 
-          <div className="sticky bottom-0 z-10 -mx-1 mt-6 bg-gradient-to-t from-background from-75% to-transparent px-1 pb-3 pt-6">
+          <div className={cn(sideBySide ? 'border-t p-3' : 'sticky bottom-0 z-10 -mx-1 mt-4 bg-gradient-to-t from-background from-75% to-transparent px-1 pb-3 pt-6')}>
             <Composer
               ref={composerRef}
               value={text}
               onValueChange={setText}
               project={project}
-              onProjectChange={setChosenProject}
+              onProjectChange={chooseProject}
               projects={projects}
               busy={chatBusy}
               {...(pendingElsewhere ? { busyNote: 'The assistant is still answering your other question…' } : {})}
               onSend={submit}
             />
           </div>
-        </section>
-      </div>
+        </>
+      )}
+    </section>
+  );
+
+  const header = (
+    <PageHeader
+      title="Assistant"
+      description="Ask about your projects and tasks. It reads your real data and marks its answer on the project’s board. It suggests, you decide: nothing is added until you say so."
+    />
+  );
+
+  return (
+    <>
+      {sideBySide ? (
+        // The chat runs the full height beside the title and the board, so its box is in view without scrolling.
+        <div className="grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-6">
+          <div className="min-w-0">
+            {header}
+            {stage}
+          </div>
+          <aside className="sticky top-[4.75rem] flex h-[calc(100dvh-7.5rem)] min-h-[30rem] flex-col overflow-hidden rounded-2xl border bg-card">{chatPanel}</aside>
+        </div>
+      ) : (
+        <>
+          {header}
+          <Tabs value={tab} onValueChange={(next) => switchTab(next as Tab)} className="gap-4">
+            <TabsList aria-label="Board or chat">
+              <TabsTrigger value="board">
+                Board
+                {unseen && (
+                  <>
+                    <span className="fill-assist size-2.5 rounded-full ring-1 ring-foreground/40" aria-hidden />
+                    <span className="sr-only">(the assistant has marked something)</span>
+                  </>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="chat">Chat</TabsTrigger>
+            </TabsList>
+            <TabsContent value="board" forceMount className="data-[state=inactive]:hidden">
+              {stage}
+            </TabsContent>
+            <TabsContent value="chat" forceMount className="mx-auto w-full max-w-3xl data-[state=inactive]:hidden">
+              {chatPanel}
+            </TabsContent>
+          </Tabs>
+        </>
+      )}
 
       <TaskWorkspaceDialogs workspace={workspace} />
     </>
@@ -405,18 +546,19 @@ function firstQuestionTitle(messages: readonly ThreadMessage[]): string {
 }
 
 function Intro({ project, onPick }: { project: ProjectRef | null; onPick: (prompt: string) => void }) {
+  const named = project ? projectPhrase(project.name) : '';
   const prompts = project
-    ? [`Break ${project.name} down into tasks`, `What should I work on next in ${project.name}?`, `Which tasks in ${project.name} are overdue?`, `How is ${project.name} going?`]
+    ? [`Break ${named} down into tasks`, `What should I work on next in ${named}?`, `Which tasks in ${named} are overdue?`, `How is ${named} going?`]
     : ['What should I work on next?', 'Which of my tasks are overdue?', 'How are my projects going?', 'Who has the most work right now?'];
   return (
-    <div className="mx-auto grid max-w-xl gap-6 py-6 text-center sm:py-10">
-      <div className="grid justify-items-center gap-3">
-        <span className="fill-assist grid size-12 place-items-center rounded-2xl" aria-hidden>
-          <Sparkles className="size-6" />
+    <div className="grid gap-5 py-2">
+      <div className="grid justify-items-start gap-2.5">
+        <span className="fill-assist grid size-10 place-items-center rounded-xl" aria-hidden>
+          <Sparkles className="size-5" />
         </span>
-        <h2 className="font-display text-2xl font-bold tracking-tight">What would you like to know?</h2>
-        <p className="text-muted-foreground">
-          I can see your projects, your tasks and who is working on what. Pick a project below to keep the question about it.
+        <h3 className="font-display text-xl font-bold tracking-tight">What would you like to know?</h3>
+        <p className="text-sm text-muted-foreground">
+          I can see your projects, your tasks and who is working on what. The tasks I pick, and the new ones I suggest, are marked on the project’s board.
         </p>
       </div>
       <div className="grid gap-2" role="group" aria-label="Try asking">
@@ -425,7 +567,7 @@ function Intro({ project, onPick }: { project: ProjectRef | null; onPick: (promp
             key={prompt}
             type="button"
             onClick={() => onPick(prompt)}
-            className="rounded-xl border bg-card px-4 py-3 text-left text-sm font-medium transition-colors hover:border-border-strong hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-xl border bg-card px-3.5 py-2.5 text-left text-sm font-medium transition-colors hover:border-border-strong hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {prompt}
           </button>

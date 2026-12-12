@@ -1,5 +1,7 @@
-import { LockKeyhole, RefreshCw, SearchX, ServerCrash, WifiOff } from 'lucide-react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router';
+import { LockKeyhole, LogIn, RefreshCw, SearchX, ServerCrash, WifiOff } from 'lucide-react';
 import { isApiError, type ApiErrorKind } from '@/api/errors';
+import { useAuth } from '@/auth/auth-provider';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -28,12 +30,39 @@ interface ErrorStateProps {
   compact?: boolean;
 }
 
-/** Explains what failed and offers a retry. Never shows raw server output. */
+/**
+ * What to do when the session is gone: sign in again. Trying the same request again can't help, because nothing is signed in to send it.
+ * It forgets the stale session first, so the sign-in page isn't bounced back to a screen that is already broken, and it brings the
+ * person back to this page afterwards.
+ */
+function SignInAction() {
+  const { expireSession } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <Button
+      size="sm"
+      className="mt-1"
+      onClick={() => {
+        expireSession();
+        navigate('/login', { state: { from: { pathname: location.pathname, search: location.search } } });
+      }}
+    >
+      <LogIn aria-hidden />
+      Sign in
+    </Button>
+  );
+}
+
+/** Explains what failed and offers a retry. Never shows raw server output. A signed-out message offers to sign in instead. */
 export function ErrorState({ error, onRetry, alwaysRetry, title: heading, retrying, className, compact }: ErrorStateProps) {
   const kind: ApiErrorKind = isApiError(error) ? error.kind : 'unknown';
   const { title: kindTitle, icon: Icon } = COPY[kind];
   const title = heading ?? kindTitle;
   const message = isApiError(error) ? error.message : 'An unexpected error occurred.';
+  // The sign-in page is a route, so the button only makes sense inside the router.
+  const inRouter = useInRouterContext();
+  const offerSignIn = kind === 'unauthorized' && inRouter;
 
   return (
     <div
@@ -45,11 +74,16 @@ export function ErrorState({ error, onRetry, alwaysRetry, title: heading, retryi
         <h3 className="font-display text-base font-semibold">{title}</h3>
         <p className="text-sm text-muted-foreground">{message}</p>
       </div>
-      {onRetry && (alwaysRetry || (kind !== 'forbidden' && kind !== 'not-found')) && (
-        <Button variant="outline" size="sm" onClick={onRetry} loading={retrying} className="mt-1">
-          {!retrying && <RefreshCw aria-hidden />}
-          Try again
-        </Button>
+      {offerSignIn ? (
+        <SignInAction />
+      ) : (
+        onRetry &&
+        (alwaysRetry || (kind !== 'forbidden' && kind !== 'not-found')) && (
+          <Button variant="outline" size="sm" onClick={onRetry} loading={retrying} className="mt-1">
+            {!retrying && <RefreshCw aria-hidden />}
+            Try again
+          </Button>
+        )
       )}
     </div>
   );

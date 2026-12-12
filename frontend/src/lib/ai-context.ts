@@ -14,6 +14,19 @@ import type { ProjectRef } from './ai-types';
  * so people only ever see their own words plus a project chip.
  */
 
+/** A project name up to this long is quoted inside a sentence; a longer one would swamp it. */
+export const MAX_NAME_IN_SENTENCE = 32;
+
+/**
+ * How a project is named inside a sentence the app writes for the person ("Break “Website relaunch” down into tasks").
+ * A very long name becomes "this project": the project chip shows the name in full, and the question carries
+ * the real name and ID in the note above, so nothing is lost.
+ */
+export function projectPhrase(name: string): string {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  return clean.length > 0 && clean.length <= MAX_NAME_IN_SENTENCE ? `“${clean}”` : 'this project';
+}
+
 /** The backend rejects anything longer (`ChatRequest.message`, `@Size(max = 4000)`). */
 export const MAX_MESSAGE = 4000;
 

@@ -16,6 +16,7 @@ It talks to the real REST API under `/api/v1`. Nothing is mocked in the app: eve
 | **Project detail** | Overview, task board and list, member management, task assignment. |
 | **Tasks** | Kanban board with drag and drop (mouse, touch, keyboard), list view, filters and sort kept in the URL, create / edit / delete, due dates, overdue markers. |
 | **My tasks** | What is assigned to you, plus every task you can see. |
+| **Assistant** | Ask about your projects and tasks. The page is the board of one project with the chat in a panel beside it (two tabs, Board and Chat, on a smaller screen). Ask what to work on next and the tasks it picks light up on the board with a number and its reason while the rest turn grey. Ask it to break work into tasks and the new ones appear as dashed *Suggested* cards in To Do, each with **Add to project** and **Review first**; an added one turns into a real card in the same place. Saved chats are behind a **History** button, and choosing an older answer's **Show on board** brings its picture back. |
 | **Team** | People in your company (company admins and project owners); rotate the invitation code; transfer the company-admin role. |
 | **Settings** | Profile, email, password, theme, sign out, leave the company. |
 | **Admin console** | Global admins only: users (global administrators are marked), promotion, deletion, and a card for every company. |
@@ -54,7 +55,7 @@ The backend needs `JWT_SECRET` (Base64, at least 32 bytes) to start; see the [ro
 | `DEV_PROXY_TARGET` | shell, dev server only | Where the dev proxy forwards `/api/v1`. Default `http://localhost:8080`. |
 | `DEV_HOST` | shell, dev server only | Address the dev server listens on. Default `localhost`; the backend's `FRONTEND_URL` has to list whatever you open. |
 
-See [`.env.example`](.env.example).
+On Vercel, add `VITE_API_BASE_URL` (and `VITE_SERVER_TIME_ZONE`, if your backend's clock isn't UTC) under **Project → Settings → Environment Variables**, then redeploy. Locally the defaults are enough, so no `.env` file is needed, and `.env` files are left out of git.
 
 ## Scripts
 
@@ -95,14 +96,15 @@ The same-address option relies on Vercel passing the backend's `Set-Cookie` head
 **Authentication.** `POST /auth/login` returns a short-lived access token (15 minutes) and sets a **refresh token in an HttpOnly cookie** that scripts cannot read. The app keeps the access token **in memory only** and sends it as `Authorization: Bearer …`; no token or password is ever written to `localStorage` or `sessionStorage`. The cookie is only sent to `/auth/*`.
 
 - **Renewing.** A request that meets an expired token gets a `401` with no body. The app then calls `POST /auth/refresh`, which trades the cookie for a new token and rotates the cookie, and repeats the request. Requests that expire together share **one** refresh, and a Web Lock makes tabs take turns, because the server treats a refresh token used twice as theft and ends that sign-in everywhere.
+- **A 401 is not always the end of the session.** If a brand-new token is refused too, the app asks `GET /users/me` before it gives up. When the server still knows the token, only that one request was refused: a Spring Boot server can send a refusal as a 401 (this backend did for `GET /admin`, before its access-denied reply was added), so the call fails as the 403 it really is and nobody is signed out. When the server doesn't know the token either, the session is over.
 - **Reload or new tab.** A small “signed in” hint in `localStorage` (it holds no secret) says a session is worth restoring. Behind a short "Restoring your session" screen the cookie is traded for a token and `GET /users/me` loads the profile, so protected pages never flash and nobody is bounced to sign-in by a reload. Without the hint the app doesn't try, so a reload after signing out stays signed out and visitors who never signed in cause no failed requests.
 - **Signing out.** `POST /auth/logout` revokes the refresh token and clears the cookie. The hint is removed first, so signing out sticks even if that call can't be made (offline, say), and other tabs sign out too.
-- **How long it lasts.** A sign-in lasts at most 7 days: the server keeps the original expiry when it rotates the cookie. After that, or when the server ends a session for any reason, the app returns to sign-in with an explanation and brings you back to the page you were on.
+- **How long it lasts.** A sign-in lasts at most 7 days: the server keeps the original expiry when it rotates the cookie. After that, or when the server ends a session for any reason, the app returns to sign-in with an explanation and brings you back to the page you were on. A screen that has somehow lost its session says "You're signed out" with a **Sign in** button that does the same.
 - **When the server can't be reached** while restoring (offline, 5xx, timeout, or a web address the server doesn't accept) the session is **kept**: you get *Try again* or *Sign out instead*, never a silent sign-out.
 - **Changing your email.** The access token names the old address, so the next request is refused; the app renews the token and carries on. **Changing your password** makes the server revoke every refresh token you have, this device's included: the app signs in again with the new password so this device keeps going, and your other devices have to sign in again.
 - **Security trade-offs.** Cross-site request forgery against the cookie endpoints is stopped by the server's origin check (`FRONTEND_URL`). A script injected into the page (XSS) can't read the refresh cookie, but could use the access token while the page is open, which is why the token is short-lived and never stored.
 
-**Roles.** Company roles (`COMPANY_ADMIN`, `COMPANY_MEMBER`) are separate from global administrators. Global admin status is detected by probing `GET /admin` (200 or 403), since no user field exposes it. The UI mirrors the backend's rules so people only see actions that will work; the server remains the authority and every refusal is shown with its reason.
+**Roles.** Company roles (`COMPANY_ADMIN`, `COMPANY_MEMBER`) are separate from global administrators. Global admin status is detected by probing `GET /admin` (200 or 403, and a 401 that the server sends for a refusal counts as a 403), since no user field exposes it. The UI mirrors the backend's rules so people only see actions that will work; the server remains the authority and every refusal is shown with its reason.
 
 | Action | Who |
 |---|---|
@@ -127,6 +129,13 @@ Task status changes are optimistic: the card moves immediately, and if the serve
 
 Saved assistant conversations are deleted by the server when a person is removed from a company, leaves it, or is deleted, and the dialogs for those actions say so.
 
+**The assistant's board.** An assistant answer that recommends tasks or proposes new ones always belongs to one project (the backend refuses anything else), so the page draws it on that project's board (`lib/ai-lens.ts`, unit-tested):
+
+- *Recommendations* become numbered picks. The number is simply the order the backend listed them in (it sends no score), and the reason is the backend's own text. Completed tasks are never recommended.
+- *Proposals* become dashed cards in To Do. **Add to project** calls the backend's accept route; **Review first** opens the normal task form filled in. Either way the card turns into the real task in the same place. Only the project owner, a company admin or a global admin can add; a member sees the suggestions and is told why there are no buttons.
+- One answer carries at most 5 picks and 10 suggestions. An older answer that was only text has no project saved with it, so it has no picture to bring back. A picked or added task that was deleted since is counted ("1 picked task is no longer in your list.") instead of drawn.
+- The board follows the project chosen in the message box (remembered in this browser), or the project of the answer you pick with **Show on board**.
+
 ## Project structure
 
 ```text
@@ -137,6 +146,7 @@ src/
 │   ├── ui/       design-system primitives (button, dialog, select, …)
 │   ├── tasks/    board, cards, list, forms, detail dialog
 │   ├── projects/ company/ domain/ feedback/ layout/ brand/
+│   ├── assistant/ chat thread, message box, saved-chat list, and the board the answers are drawn on
 ├── hooks/        TanStack Query hooks and URL-state hooks
 ├── lib/          permissions, filters, stats, companies, formatting, motion constants
 ├── pages/        one folder per route (landing, auth, dashboard, projects, …)
@@ -150,13 +160,13 @@ Rules worth knowing: permissions live in one place (`lib/permissions.ts`) and ar
 ## Testing
 
 ```bash
-npm test             # 230 unit tests: API client and session persistence, error parsing, permissions, filters, formatting, assistant conversations, company pages, the roles list
-npm run e2e          # ~290 browser checks across eleven suites
+npm test             # 273 unit tests: API client and session persistence, the admin check, error parsing and messages, permissions, filters, formatting, assistant conversations, what the assistant's answers mark on a board, company pages, the roles list
+npm run e2e          # ~335 browser checks across twelve suites
 ```
 
 The e2e command starts a **mock backend** (`e2e/mock-server.mjs`, port 8099) and a dev server (port 5199), runs the suites, and shuts both down. It never touches port 8080 or 5173. The first time, install the browser with `npx playwright install chromium`.
 
-The mock is a test double written from the API reference and the backend's service rules; it is not the real server. The suites cover the whole app in a real browser: sign-in and registration, onboarding, every project and task flow including drag and drop and rollback, member and assignment rules, role-based UI for member / company admin / global admin, settings (email and password changes keep the session alive, also across a reload), session restore after a reload (including a rejected or unreachable server), the project-owner people list, the global-administrator list, per-company pages for administrators, expired sessions, mobile layouts at 390px with no horizontal overflow, reduced motion, the landing page's scroll-driven sections (the demo, the screen walk, the closing panel) at chosen scroll positions, and an axe-core accessibility scan of every main page in light and dark.
+The mock is a test double written from the API reference and the backend's service rules; it is not the real server. The suites cover the whole app in a real browser: sign-in and registration, onboarding, every project and task flow including drag and drop and rollback, member and assignment rules, role-based UI for member / company admin / global admin, settings (email and password changes keep the session alive, also across a reload), session restore after a reload (including a rejected or unreachable server), the project-owner people list, the global-administrator list, per-company pages for administrators, expired sessions, a server that answers a refusal with a bare 401, a screen that has lost its session and its Sign in button, mobile layouts at 390px with no horizontal overflow, reduced motion, the landing page's scroll-driven sections (the demo, the screen walk, the closing panel) at chosen scroll positions, and an axe-core accessibility scan of every main page in light and dark.
 
 Run the real backend for any manual or integration checking.
 

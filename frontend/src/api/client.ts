@@ -15,7 +15,7 @@ import type { LoginResponse } from './types';
  * read, and the browser only sends it to /auth/*. It is what keeps a person signed in across a reload or a new tab: the app trades
  * it for a fresh access token on load, and again whenever a request is rejected because the access token ran out.
  *
- * Two rules of the server shape the code below.
+ * Three things about the server shape the code below.
  *
  * 1. Refresh tokens rotate, and presenting one that was already used is treated as theft: the whole chain is revoked and the
  *    person is signed out everywhere. So two refreshes must never overlap. Every caller in this tab shares one in-flight request
@@ -26,6 +26,11 @@ import type { LoginResponse } from './types';
  *    in localStorage makes the sign-out stick even when that call can't be made (offline, say): without the hint the app doesn't
  *    try to restore a session, so a reload stays signed out and nobody asks the server for a refresh that is bound to fail. It also
  *    saves visitors who never signed in a 401 on every page load, and it is how one tab tells the others about a sign-out.
+ * 3. A 401 does not always mean the session is over. A Spring Boot server sends "not allowed" through its /error path, and when that
+ *    path needs a sign-in too, the answer comes back as 401 instead of 403 (GET /admin did exactly this for everyone who is not a
+ *    global administrator). So when a brand-new token is refused, the client first asks the server who the token belongs to. If the
+ *    server knows, only that one request was refused and it fails as the 403 it really is. Only when the server doesn't know the
+ *    token either is the session over.
  */
 
 /** "This browser has a session worth restoring." It holds no secret, which is why plain localStorage will do. */
@@ -56,6 +61,11 @@ function writeHint(on: boolean) {
   }
 }
 
+const signedOutError = () => new ApiError({ message: 'You are signed out. Sign in to continue.', status: 401, kind: 'unauthorized' });
+const endedError = () => new ApiError({ message: 'Your session has ended. Sign in again to continue.', status: 401, kind: 'unauthorized' });
+/** The server turned down this one request, not the person. That is what a 403 means, so it is reported as one. */
+const refusedError = () => new ApiError({ message: messageFromBody(403, ''), status: 403, kind: 'forbidden' });
+
 export const session = {
   /** After a successful sign-in: keep the token in memory and remember that this browser is signed in. */
   begin(token: string) {
@@ -72,6 +82,13 @@ export const session = {
   /** True while an access token is held in memory. */
   isActive() {
     return accessToken !== null;
+  },
+  /**
+   * For code that takes several steps in a row (sign-in asks for the profile, then for admin rights): the session can end between
+   * two of them, and the steps after that must not act as if it hadn't. Throws the "session has ended" error when no token is held.
+   */
+  assertActive() {
+    if (accessToken === null) throw endedError();
   },
   /**
    * True when a refresh cookie is worth trying: this browser signed in and hasn't signed out since. A pure read.
@@ -133,9 +150,6 @@ interface Reply {
   ok: boolean;
   text: string;
 }
-
-const signedOutError = () => new ApiError({ message: 'You are signed out. Sign in to continue.', status: 401, kind: 'unauthorized' });
-const endedError = () => new ApiError({ message: 'Your session has ended. Sign in again to continue.', status: 401, kind: 'unauthorized' });
 
 /** One network round trip. Turns a failed or slow fetch into a readable ApiError and leaves HTTP statuses to the caller. */
 async function send(path: string, { method, token, body, cookies, keepalive, signal, timeoutMs }: Attempt): Promise<Reply> {
@@ -253,8 +267,28 @@ export function refreshSession(): Promise<void> {
   return refreshing;
 }
 
+/**
+ * Asks the server who a token belongs to (GET /users/me, which every working session can answer). `true`: the server knows it.
+ * `false`: the server refused it. Anything else that goes wrong (no connection, a 5xx) says nothing about the token, so it is thrown
+ * as the error it is and must not be taken for an ended session.
+ */
+async function serverKnowsToken(token: string): Promise<boolean> {
+  const reply = await send('/users/me', {
+    method: 'GET',
+    token,
+    body: undefined,
+    cookies: false,
+    keepalive: false,
+    signal: undefined,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
+  });
+  if (reply.status === 401) return false;
+  if (!reply.ok) throw new ApiError({ message: messageFromBody(reply.status, reply.text), status: reply.status, kind: kindForStatus(reply.status) });
+  return true;
+}
+
 /** A session request came back 401: swap the access token for a fresh one and send the request again, once. */
-async function retryWithFreshToken(sentWith: string, retry: (token: string) => Promise<Reply>): Promise<Reply> {
+async function retryWithFreshToken(path: string, sentWith: string, retry: (token: string) => Promise<Reply>): Promise<Reply> {
   // Another request may have renewed the token while this one was in flight. Only refresh when nobody has.
   if (accessToken === sentWith) {
     try {
@@ -267,12 +301,13 @@ async function retryWithFreshToken(sentWith: string, retry: (token: string) => P
   const fresh = accessToken;
   if (fresh === null) throw endedError();
   const again = await retry(fresh);
-  if (again.status === 401) {
-    // A brand-new token was refused too (for example the account was removed), so there is nothing left to try.
-    unauthorizedHandler?.();
-    throw endedError();
-  }
-  return again;
+  if (again.status !== 401) return again;
+
+  // A brand-new token was refused too. Either the session is over (the account was removed, say), or the server refused only this
+  // request and said so with a 401 (see the third point at the top). The profile call can't tell those apart: it is the question.
+  if (path !== '/users/me' && (await serverKnowsToken(fresh))) throw refusedError();
+  unauthorizedHandler?.();
+  throw endedError();
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -291,7 +326,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     // After a reload the token isn't in memory until the session provider has restored it, and nothing protected renders before then.
     if (sentWith === null) throw signedOutError();
     reply = await attempt(sentWith);
-    if (reply.status === 401) reply = await retryWithFreshToken(sentWith, attempt);
+    if (reply.status === 401) reply = await retryWithFreshToken(path, sentWith, attempt);
   } else {
     reply = await attempt(null);
   }

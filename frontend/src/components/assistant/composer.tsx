@@ -3,7 +3,7 @@ import { ArrowUp, FolderKanban } from 'lucide-react';
 import { asProjectId, type ProjectResponse } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { maxTextLength } from '@/lib/ai-context';
+import { maxTextLength, projectPhrase } from '@/lib/ai-context';
 import type { ProjectRef } from '@/lib/ai-types';
 import { cn } from '@/lib/utils';
 
@@ -72,7 +72,7 @@ export function Composer({ value, onValueChange, project, onProjectChange, proje
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={onKeyDown}
-        placeholder={busy && busyNote ? busyNote : project ? `Ask about ${project.name}…` : 'Ask about your projects and tasks…'}
+        placeholder={busy && busyNote ? busyNote : project ? `Ask about ${projectPhrase(project.name)}…` : 'Ask about your projects and tasks…'}
         aria-describedby="assistant-message-help"
         aria-invalid={over > 0 ? true : undefined}
         className="block max-h-56 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-subtle"
@@ -90,7 +90,11 @@ export function Composer({ value, onValueChange, project, onProjectChange, proje
             className="h-8 w-auto max-w-[min(18rem,60vw)] gap-2 border-transparent bg-muted px-2.5 text-[13px] font-medium hover:border-input"
           >
             <FolderKanban className="size-3.5 shrink-0 text-subtle" aria-hidden />
-            <SelectValue>{knownProject ? `Project: ${project!.name}` : 'Any project'}</SelectValue>
+            <SelectValue>
+              <span data-select-text title={knownProject ? project!.name : undefined} className="min-w-0">
+                {knownProject ? `Project: ${project!.name}` : 'Any project'}
+              </span>
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NO_PROJECT}>Any project</SelectItem>

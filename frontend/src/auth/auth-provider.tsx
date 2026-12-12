@@ -39,11 +39,19 @@ interface AuthContextValue {
   refreshUser: () => Promise<UserResponse>;
   retryAdminProbe: () => Promise<void>;
   acknowledgeSignOut: () => void;
+  /**
+   * Forgets a session that can't be used any more, so the sign-in page takes over and brings the person back afterwards.
+   * It is what "Sign in" does on a "you're signed out" message.
+   */
+  expireSession: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** 200 = global admin, 403 = not an admin. Anything else is "unknown", never "not an admin". */
+/**
+ * 200 = global admin, 403 = not an admin. Anything else is "unknown", never "not an admin".
+ * A refusal never ends the session here: the client sorts a 401 that is really a 403 out before it gets this far.
+ */
 async function probeAdmin(): Promise<AdminStatus> {
   try {
     return await adminApi.probe();
@@ -106,6 +114,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await refreshSession();
         const me = await usersApi.me();
         const status = await probeAdmin();
+        // The session may have ended while those two were being asked. If so, this is not a signed-in page load.
+        session.assertActive();
         setUser(me);
         setAdminStatus(status);
         setBootError(null);
@@ -138,6 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const me = await usersApi.me();
         const status = await probeAdmin();
+        // The session may have ended while those two were being asked. Carrying on would show the app with no way to load anything.
+        session.assertActive();
         setUser(me);
         setAdminStatus(status);
         setBootError(null);
@@ -188,13 +200,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const me = await usersApi.me();
+    // A sign-out (here or in another tab) may have happened while the profile was on its way. Don't bring the person back with it.
+    session.assertActive();
     setUser(me);
     return me;
   }, []);
 
   const retryAdminProbe = useCallback(async () => {
-    setAdminStatus(await probeAdmin());
+    const status = await probeAdmin();
+    // Nobody to attach the answer to if the session ended meanwhile.
+    if (session.isActive()) setAdminStatus(status);
   }, []);
+
+  const expireSession = useCallback(() => endSession('expired'), [endSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -213,8 +231,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       retryAdminProbe,
       acknowledgeSignOut: () => setLastSignOut(null),
+      expireSession,
     }),
-    [user, boot, bootError, retryRestore, adminStatus, lastSignOut, signIn, signUp, signOut, renewSignIn, refreshUser, retryAdminProbe],
+    [user, boot, bootError, retryRestore, adminStatus, lastSignOut, signIn, signUp, signOut, renewSignIn, refreshUser, retryAdminProbe, expireSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

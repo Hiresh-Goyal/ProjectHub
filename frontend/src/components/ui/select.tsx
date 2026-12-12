@@ -20,8 +20,11 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
       aria-describedby={field?.['aria-describedby']}
       className={cn(
         controlClasses,
-        'flex h-9 items-center justify-between gap-2 px-3 text-left data-[placeholder]:text-subtle',
-        '[&>span]:line-clamp-1 [&>span]:flex [&>span]:items-center [&>span]:gap-2',
+        'flex h-9 items-center justify-between gap-2 whitespace-nowrap px-3 text-left data-[placeholder]:text-subtle',
+        // The chosen value sits in one line, so a long one can never wrap out of the fixed-height box. Words alone (a project
+        // name, say) end in "…"; a value with an icon in front is only clipped, which short labels never reach.
+        '[&>span]:flex [&>span]:min-w-0 [&>span]:items-center [&>span]:gap-2 [&>span]:overflow-hidden',
+        '[&_[data-select-text]]:truncate',
         className,
       )}
       {...props}
@@ -42,7 +45,7 @@ export function SelectContent({ className, children, position = 'popper', ...pro
         sideOffset={6}
         collisionPadding={12}
         className={cn(
-          'relative z-[80] max-h-(--radix-select-content-available-height) min-w-[max(8rem,var(--radix-select-trigger-width))] origin-(--radix-select-content-transform-origin) overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-pop',
+          'relative z-[80] max-h-(--radix-select-content-available-height) max-w-(--radix-select-content-available-width) min-w-[max(8rem,var(--radix-select-trigger-width))] origin-(--radix-select-content-transform-origin) overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-pop',
           'data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
           className,
@@ -66,7 +69,17 @@ export function SelectItem({ className, children, ...props }: ComponentProps<typ
       {...props}
     >
       <SelectPrimitive.ItemText asChild>
-        <span className="flex items-center gap-2">{children}</span>
+        {/* What is shown in the box once this item is chosen is a copy of this. In the list the words wrap, so a long name can be read in full;
+            in the box they are cut with "…" (see SelectTrigger), and the full text is on hover. */}
+        <span className="flex min-w-0 items-center gap-2">
+          {typeof children === 'string' ? (
+            <span data-select-text title={children} className="min-w-0 [overflow-wrap:anywhere]">
+              {children}
+            </span>
+          ) : (
+            children
+          )}
+        </span>
       </SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="absolute right-2.5">
         <Check className="size-4 text-primary" aria-hidden />
